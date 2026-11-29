@@ -1,0 +1,151 @@
+{
+  "name": "cadquery-viewer",
+  "displayName": "CadQuery Viewer",
+  "description": "Run CadQuery programs in a live Python console and inspect the resulting workplanes and assemblies in an interactive 3D viewer.",
+  "version": "0.1.5",
+  "publisher": "local",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.82.0"
+  },
+  "categories": ["Visualization", "Other"],
+  "keywords": ["cadquery", "cad", "3d", "occ", "python"],
+  "main": "./src/extension.js",
+  "activationEvents": [
+    "onLanguage:python",
+    "onWebviewPanel:cadqueryViewer"
+  ],
+  "extensionDependencies": [],
+  "contributes": {
+    "commands": [
+      {
+        "command": "cadqueryViewer.run",
+        "title": "Run in CadQuery Viewer",
+        "category": "CadQuery",
+        "icon": "$(play)"
+      },
+      {
+        "command": "cadqueryViewer.stop",
+        "title": "Stop Running Program",
+        "category": "CadQuery",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "cadqueryViewer.enableRunOnSave",
+        "title": "Run on Save: Off (click to enable)",
+        "category": "CadQuery",
+        "icon": "$(sync-ignored)"
+      },
+      {
+        "command": "cadqueryViewer.disableRunOnSave",
+        "title": "Run on Save: On (click to disable)",
+        "category": "CadQuery",
+        "icon": "$(sync)"
+      },
+      {
+        "command": "cadqueryViewer.toggleRunOnSave",
+        "title": "Toggle Run on Save",
+        "category": "CadQuery"
+      },
+      {
+        "command": "cadqueryViewer.selectInterpreter",
+        "title": "Select Python Interpreter",
+        "category": "CadQuery"
+      },
+      {
+        "command": "cadqueryViewer.openViewer",
+        "title": "Open 3D Viewer",
+        "category": "CadQuery",
+        "icon": "$(preview)"
+      },
+      {
+        "command": "cadqueryViewer.showConsole",
+        "title": "Show Python Console",
+        "category": "CadQuery"
+      },
+      {
+        "command": "cadqueryViewer.restartSession",
+        "title": "Restart Python Session",
+        "category": "CadQuery"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "cadqueryViewer.run",
+          "when": "editorLangId == python",
+          "group": "navigation@-2"
+        },
+        {
+          "command": "cadqueryViewer.enableRunOnSave",
+          "when": "editorLangId == python && !cadqueryViewer.runOnSave",
+          "group": "navigation@-1"
+        },
+        {
+          "command": "cadqueryViewer.disableRunOnSave",
+          "when": "editorLangId == python && cadqueryViewer.runOnSave",
+          "group": "navigation@-1"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "cadqueryViewer.run",
+          "when": "editorLangId == python",
+          "group": "cadquery@1"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "cadqueryViewer.run",
+          "when": "resourceLangId == python",
+          "group": "cadquery@1"
+        }
+      ],
+      "commandPalette": [
+        { "command": "cadqueryViewer.enableRunOnSave", "when": "false" },
+        { "command": "cadqueryViewer.disableRunOnSave", "when": "false" }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "cadqueryViewer.run",
+        "key": "ctrl+alt+enter",
+        "mac": "cmd+alt+enter",
+        "when": "editorLangId == python || activeWebviewPanelId == cadqueryViewer"
+      }
+    ],
+    "configuration": {
+      "title": "CadQuery Viewer",
+      "properties": {
+        "cadqueryViewer.pythonPath": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "markdownDescription": "Python interpreter used to run CadQuery programs. Leave empty to use the interpreter selected in the Python extension. Supports `${workspaceFolder}`. Use **CadQuery: Select Python Interpreter** to pick one."
+        },
+        "cadqueryViewer.runOnSave": {
+          "type": "boolean",
+          "default": false,
+          "description": "Re-run the CadQuery program whenever it (or a Python file next to it) is saved."
+        },
+        "cadqueryViewer.showConsoleOnRun": {
+          "type": "boolean",
+          "default": true,
+          "description": "Reveal the interactive Python console (without taking focus) when a program runs."
+        },
+        "cadqueryViewer.tessellation.tolerance": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "markdownDescription": "Linear deflection used to tessellate shapes. `0` = automatic (0.1% of the object's bounding-box diagonal)."
+        },
+        "cadqueryViewer.tessellation.angularTolerance": {
+          "type": "number",
+          "default": 0.2,
+          "minimum": 0.01,
+          "description": "Angular deflection (radians) used to tessellate shapes."
+        }
+      }
+    }
+  }
+}
