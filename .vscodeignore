@@ -1,0 +1,4 @@
+tools/**
+*.vsix
+**/__pycache__/**
+**/*.pyc

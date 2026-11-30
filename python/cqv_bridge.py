@@ -202,6 +202,8 @@ def _reader():
             threading.Thread(target=_handle_info, args=(msg,), daemon=True).start()
         elif t == "mesh":
             threading.Thread(target=_handle_mesh, args=(msg,), daemon=True).start()
+        elif t == "export":
+            threading.Thread(target=_handle_export, args=(msg,), daemon=True).start()
         elif t == "stop":
             _stop()
         elif t == "config":
@@ -735,6 +737,42 @@ def _handle_mesh(msg):
         _send({"type": "response", "id": msg.get("id"), "ok": True, "result": meshes})
     except Exception as e:
         _send({"type": "response", "id": msg.get("id"), "ok": False, "error": "%s: %s" % (type(e).__name__, e)})
+
+
+def _handle_export(msg):
+    """Write node ``objId`` (and everything below it) to ``path`` as STL, STEP or 3MF."""
+    try:
+        _send({"type": "response", "id": msg.get("id"), "ok": True, "result": _export(msg["objId"], msg["path"], msg.get("format") or "stl")})
+    except Exception as e:
+        traceback.print_exc()
+        _send({"type": "response", "id": msg.get("id"), "ok": False, "error": "%s: %s" % (type(e).__name__, e)})
+
+
+def _export(node_id, path, fmt):
+    cq = _cq()
+    shapes = [
+        reg["shape"]
+        for nid, reg in sorted(_registry.items())
+        if (nid == node_id or nid.startswith(node_id + "/")) and reg["shape"] is not None
+    ]
+    if not shapes:
+        raise ValueError("this object has no exportable geometry - run again")
+    shape = shapes[0] if len(shapes) == 1 else cq.Compound.makeCompound(shapes)
+    fmt = fmt.lower()
+    d = os.path.dirname(path)
+    if d:
+        os.makedirs(d, exist_ok=True)
+    if fmt in ("step", "stp"):
+        cq.exporters.export(shape, path, cq.exporters.ExportTypes.STEP)
+    elif fmt in ("stl", "3mf"):
+        tol, ang = _tolerances(shape)
+        kind = cq.exporters.ExportTypes.STL if fmt == "stl" else getattr(cq.exporters.ExportTypes, "THREEMF", None)
+        if kind is None:
+            raise ValueError("3MF export needs a newer CadQuery - choose STL instead")
+        cq.exporters.export(shape, path, kind, tolerance=tol, angularTolerance=min(ang, 0.1))
+    else:
+        raise ValueError("unsupported export format: %s" % fmt)
+    return {"path": path, "bytes": os.path.getsize(path)}
 
 
 def _lists(reg, which):

@@ -2,7 +2,7 @@
   "name": "cadquery-viewer",
   "displayName": "CadQuery Viewer",
   "description": "Run CadQuery programs in a live Python console and inspect the resulting workplanes and assemblies in an interactive 3D viewer.",
-  "version": "0.1.5",
+  "version": "0.1.7",
   "publisher": "local",
   "license": "MIT",
   "engines": {
@@ -66,6 +66,16 @@
       {
         "command": "cadqueryViewer.restartSession",
         "title": "Restart Python Session",
+        "category": "CadQuery"
+      },
+      {
+        "command": "cadqueryViewer.selectSlicer",
+        "title": "Select Slicer Executable",
+        "category": "CadQuery"
+      },
+      {
+        "command": "cadqueryViewer.selectCam",
+        "title": "Select CAM Executable",
         "category": "CadQuery"
       }
     ],
@@ -144,6 +154,36 @@
           "default": 0.2,
           "minimum": 0.01,
           "description": "Angular deflection (radians) used to tessellate shapes."
+        },
+        "cadqueryViewer.slicer.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "Slicer executable used by **Open in Slicer** (e.g. PrusaSlicer, OrcaSlicer, Cura). The exported file is passed as its argument. Set it from the viewer's **Settings** tab or **CadQuery: Select Slicer Executable**."
+        },
+        "cadqueryViewer.slicer.format": {
+          "type": "string",
+          "enum": ["stl", "3mf", "step"],
+          "default": "stl",
+          "description": "File format exported for the slicer."
+        },
+        "cadqueryViewer.cam.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "CAM executable used by **Open in CAM** (e.g. FreeCAD, Fusion, Kiri:Moto). The exported file is passed as its argument. Set it from the viewer's **Settings** tab or **CadQuery: Select CAM Executable**."
+        },
+        "cadqueryViewer.cam.format": {
+          "type": "string",
+          "enum": ["step", "stl", "3mf"],
+          "default": "step",
+          "description": "File format exported for the CAM program."
+        },
+        "cadqueryViewer.exportDirectory": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Folder that parts are exported to before opening them in the slicer or CAM program. Empty means a cadquery-viewer folder in the system temp directory."
         }
       }
     }

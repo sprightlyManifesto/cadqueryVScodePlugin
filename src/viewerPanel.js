@@ -69,7 +69,10 @@ class ViewerPanel {
         this.post(Object.assign({ type: 'state' }, this.lastState));
         if (this.lastScene) this.post(this.lastScene);
       }
-      this.onMessage(msg, this);
+      // Don't let a failed request vanish silently (unhandled rejection).
+      Promise.resolve()
+        .then(() => this.onMessage(msg, this))
+        .catch((e) => vscode.window.showErrorMessage(`CadQuery Viewer: ${(e && e.message) || e}`));
     });
   }
 
@@ -116,6 +119,10 @@ class ViewerPanel {
 </head>
 <body>
 <div id="app">
+  <nav id="tabs" role="tablist">
+    <button role="tab" class="tab active" data-tab="view" aria-selected="true">3D View</button>
+    <button role="tab" class="tab" data-tab="settings" aria-selected="false">Settings</button>
+  </nav>
   <header id="toolbar">
     <button id="btn-run" class="primary" title="Run the program (Ctrl+Alt+Enter)"><span class="ico">▶</span> Run</button>
     <button id="btn-stop" title="Interrupt the running program" hidden><span class="ico">■</span> Stop</button>
@@ -160,10 +167,41 @@ class ViewerPanel {
         <pre id="error-trace"></pre>
       </div>
       <div id="tooltip" class="tooltip" hidden></div>
-      <div id="menu" class="menu" hidden></div>
       <div id="hint" class="hint">Hover faces, edges and vertices for details · click to pin · right-click for visibility</div>
     </section>
   </div>
+  <section id="settings" class="settings" role="tabpanel" hidden>
+    <h2>External programs</h2>
+    <p class="muted">Right-click a part in the object list and choose <b>Open in Slicer</b> or <b>Open in CAM</b>. The part is exported and the file is passed to the program below.</p>
+    <div class="card" data-tool="slicer">
+      <h3>Slicer</h3>
+      <label class="field"><span>Executable</span>
+        <div class="path-row"><input type="text" class="tool-path" spellcheck="false" placeholder="e.g. /usr/bin/prusa-slicer"><button class="tool-browse">Browse…</button></div>
+      </label>
+      <div class="tool-status"></div>
+      <label class="field inline"><span>Export format</span>
+        <select class="tool-format"><option value="stl">STL</option><option value="3mf">3MF</option><option value="step">STEP</option></select>
+      </label>
+    </div>
+    <div class="card" data-tool="cam">
+      <h3>CAM</h3>
+      <label class="field"><span>Executable</span>
+        <div class="path-row"><input type="text" class="tool-path" spellcheck="false" placeholder="e.g. /usr/bin/freecad"><button class="tool-browse">Browse…</button></div>
+      </label>
+      <div class="tool-status"></div>
+      <label class="field inline"><span>Export format</span>
+        <select class="tool-format"><option value="step">STEP</option><option value="stl">STL</option><option value="3mf">3MF</option></select>
+      </label>
+    </div>
+    <div class="card">
+      <h3>Export folder</h3>
+      <label class="field"><span>Folder for exported parts</span>
+        <input type="text" id="export-dir" spellcheck="false">
+      </label>
+    </div>
+    <p class="muted">Saved in your VS Code user settings (<code>cadqueryViewer.slicer.*</code>, <code>cadqueryViewer.cam.*</code>, <code>cadqueryViewer.exportDirectory</code>).</p>
+  </section>
+  <div id="menu" class="menu" hidden></div>
 </div>
 <script type="module" nonce="${nonce}" src="${media('viewer.js')}"></script>
 </body>

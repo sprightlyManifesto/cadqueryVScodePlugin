@@ -131,12 +131,14 @@ select {
 
 /* -------------------------------------------------------------------- menu */
 .menu {
-  position: absolute; z-index: 20; min-width: 190px; padding: 4px 0;
+  position: fixed; z-index: 20; min-width: 190px; padding: 4px 0;
   background: var(--vscode-menu-background, var(--tip-bg)); color: var(--vscode-menu-foreground, var(--fg));
   border: 1px solid var(--vscode-menu-border, var(--tip-border)); border-radius: 4px; box-shadow: 0 3px 12px rgba(0, 0, 0, 0.4);
 }
 .menu .item { padding: 4px 14px; cursor: pointer; white-space: nowrap; }
 .menu .item:hover { background: var(--vscode-menu-selectionBackground, var(--accent)); color: var(--vscode-menu-selectionForeground, #fff); }
+.menu .item.disabled { opacity: 0.5; cursor: default; }
+.menu .item.disabled:hover { background: none; color: inherit; }
 .menu .msep { height: 1px; margin: 4px 0; background: var(--vscode-menu-separatorBackground, var(--border)); }
 
 /* ------------------------------------------------------------------- error */
@@ -153,3 +155,33 @@ select {
   color: var(--muted); font-size: 11px; pointer-events: none; opacity: 0.8; white-space: nowrap;
 }
 .tooltip.pinned .tt-sel code { cursor: copy; }
+
+/* -------------------------------------------------------------------- tabs */
+#tabs { display: flex; gap: 0; padding: 0 8px; border-bottom: 1px solid var(--border); }
+.tab {
+  background: none; border: none; border-bottom: 2px solid transparent; border-radius: 0;
+  padding: 5px 12px 4px; color: var(--muted);
+}
+.tab:hover { color: var(--fg); filter: none; }
+.tab.active { color: var(--fg); border-bottom-color: var(--accent); }
+#app.settings-open #toolbar, #app.settings-open #main { display: none; }
+
+/* ---------------------------------------------------------------- settings */
+.settings { flex: 1; overflow: auto; padding: 12px 16px 24px; max-width: 720px; }
+.settings h2 { font-size: 1.1em; margin: 4px 0 6px; }
+.settings h3 { font-size: 1em; margin: 0 0 8px; }
+.settings .muted { color: var(--muted); margin: 0 0 12px; line-height: 1.45; }
+.settings code { font-family: var(--mono); background: var(--code-bg); padding: 0 4px; border-radius: 3px; }
+.card { border: 1px solid var(--border); border-radius: 4px; padding: 10px 12px; margin-bottom: 12px; }
+.field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+.field > span { color: var(--muted); font-size: 0.92em; }
+.field.inline { flex-direction: row; align-items: center; gap: 8px; margin-bottom: 0; }
+.path-row { display: flex; gap: 6px; }
+.settings input[type=text] {
+  flex: 1; min-width: 0; font: inherit; font-family: var(--mono); font-size: 0.95em;
+  color: var(--vscode-input-foreground, var(--fg)); background: var(--vscode-input-background, var(--input-bg));
+  border: 1px solid var(--vscode-input-border, transparent); border-radius: 3px; padding: 3px 6px;
+}
+.tool-status { font-size: 0.9em; margin: -2px 0 8px; color: var(--muted); }
+.tool-status.ok { color: var(--vscode-charts-green, #89d185); }
+.tool-status.bad { color: var(--vscode-errorForeground, #f48771); }

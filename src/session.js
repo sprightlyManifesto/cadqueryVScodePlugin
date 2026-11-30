@@ -247,6 +247,11 @@ class Session extends EventEmitter {
     return this.request({ type: 'info', objId, kind, index }, 30000);
   }
 
+  /** Write object/part `objId` to `file` (stl, 3mf or step). */
+  exportNode(objId, file, format) {
+    return this.request({ type: 'export', objId, path: file, format }, 300000);
+  }
+
   dispose() {
     this.stopSession();
     if (this._server) this._server.close();

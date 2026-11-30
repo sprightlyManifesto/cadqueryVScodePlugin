@@ -41,6 +41,10 @@ objects in a live Python console.
   expression, such as `result.faces(">Z")`. Every suggested selector is checked to select only that
   item. When no string selector can do it, you get a `NearestToPointSelector` instead.
   Click to pin the box and get *Copy* buttons. Press `Esc` to release it.
+- **Open in Slicer / CAM.** Right-click an object or assembly part in the object list (or in the
+  3D view) and choose *Open in Slicer* or *Open in CAM*. The part is exported (STL, 3MF or STEP)
+  and opened in the program you chose. If no program is set yet, you are asked to pick its
+  executable. Set the programs, export formats and export folder in the viewer's **Settings** tab.
 - **Errors.** Exceptions appear in the viewer with their traceback and as a diagnostic on the
   failing line. The last successful objects stay listed.
 
@@ -71,6 +75,11 @@ from 0 to 1 or from 0 to 255. Assemblies use their own part colours.
 | `cadqueryViewer.showConsoleOnRun` | `true` | Reveal the console, without focusing it, when running. |
 | `cadqueryViewer.tessellation.tolerance` | `0` | Linear deflection. `0` means automatic: 0.1% of the bounding-box diagonal. |
 | `cadqueryViewer.tessellation.angularTolerance` | `0.2` | Angular deflection in radians. |
+| `cadqueryViewer.slicer.path` | `""` | Slicer executable for *Open in Slicer*. |
+| `cadqueryViewer.slicer.format` | `stl` | Export format for the slicer: `stl`, `3mf` or `step`. |
+| `cadqueryViewer.cam.path` | `""` | CAM executable for *Open in CAM*. |
+| `cadqueryViewer.cam.format` | `step` | Export format for the CAM program. |
+| `cadqueryViewer.exportDirectory` | `""` | Where parts are exported. Empty means `<temp>/cadquery-viewer`. |
 
 ## How it works
 

@@ -5,6 +5,7 @@ const path = require('path');
 const { InterpreterManager, offerInstall } = require('./interpreter');
 const { Session } = require('./session');
 const { ViewerPanel } = require('./viewerPanel');
+const tools = require('./externalTools');
 
 function activate(context) {
   const out = vscode.window.createOutputChannel('CadQuery Viewer');
@@ -41,6 +42,15 @@ function activate(context) {
         return;
       case 'reveal':
         return revealLine(msg.file, msg.line);
+      case 'openInTool':
+        return tools.openInTool(msg.tool, session, out, msg.objId, msg.name);
+      case 'browseTool':
+        await tools.browseTool(msg.tool);
+        return viewer.setState({ tools: tools.toolSettings() });
+      case 'setToolSetting':
+        await tools.setToolSetting(msg.key, msg.value);
+        // Re-sync the page: shows the stored value if the write was refused.
+        return viewer.setState({ tools: tools.toolSettings() });
       case 'mesh': {
         let reply;
         try {
@@ -227,6 +237,9 @@ function activate(context) {
     }),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration('cadqueryViewer.runOnSave')) updateStatusBar();
+      if (['slicer', 'cam', 'exportDirectory'].some((k) => e.affectsConfiguration(`cadqueryViewer.${k}`))) {
+        viewer.setState({ tools: tools.toolSettings() });
+      }
     }),
     interpreters.onDidChange(async () => {
       await updateInterpreterLabel();
@@ -236,6 +249,10 @@ function activate(context) {
     })
   );
 
+  reg('cadqueryViewer.selectSlicer', () => tools.browseTool('slicer'));
+  reg('cadqueryViewer.selectCam', () => tools.browseTool('cam'));
+
+  viewer.setState({ tools: tools.toolSettings(), platform: process.platform });
   updateStatusBar();
   updateInterpreterLabel();
 }

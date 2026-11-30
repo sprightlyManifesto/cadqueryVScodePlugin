@@ -23,6 +23,7 @@ const ui = {
   sidebarWidth: saved.sidebarWidth || 260,
   edges: saved.edges !== false,
   axes: !!saved.axes,
+  tab: saved.tab || 'view',
 };
 const persist = () => vscode.setState(ui);
 
@@ -660,13 +661,18 @@ function renderNode(node, depth) {
     row.append(kind);
   }
 
+  row.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    showNodeMenu(e.clientX, e.clientY, node);
+  });
   row.addEventListener('mouseenter', () => tintNode(node, true));
   row.addEventListener('mouseleave', () => tintNode(node, false));
   row.addEventListener('dblclick', (e) => {
     if (e.target === cb || e.target === tw) return;
     isolate(node);
   });
-  row.title = 'Double-click to isolate';
+  row.title = 'Double-click to isolate · right-click to open in a slicer or CAM program';
   li.appendChild(row);
 
   if (expanded) {
@@ -1035,6 +1041,8 @@ function showMenu(cx, cy, t) {
     if (root !== n) items.push([`Hide object “${root.name}”`, () => (setVisible(root, false), visibilityChanged())]);
     items.push([`Isolate “${n.name}”`, () => isolate(n)]);
     if (n.parent && n.parent !== root) items.push([`Isolate “${n.parent.name}”`, () => isolate(n.parent)]);
+    items.push(...toolItems(n));
+    items.push(null);
     items.push(['Copy selector', () => fetchInfo(t).then((r) => r.ok && copyText(r.info.call, 'selector'))]);
     items.push(['Copy expression', () => fetchInfo(t).then((r) => r.ok && copyText(r.info.expr || r.info.call, 'expression'))]);
     items.push(null);
@@ -1045,25 +1053,59 @@ function showMenu(cx, cy, t) {
   items.push(['Reset visibility (show_object)', resetVisibility]);
   items.push(null);
   items.push(['Fit view', () => fit()]);
+  openMenu(cx, cy, items);
+}
+
+/** Right-click menu for a row in the object tree. */
+function showNodeMenu(cx, cy, n) {
+  if (!pinned) tooltip.hidden = true;
+  const items = toolItems(n);
+  items.push(null);
+  if (effectiveVisible(n)) items.push([`Hide “${n.name}”`, () => (setVisible(n, false), visibilityChanged())]);
+  else items.push([`Show “${n.name}”`, () => (setVisible(n, true), visibilityChanged())]);
+  items.push([`Isolate “${n.name}”`, () => isolate(n)]);
+  if (n.line) items.push(['Go to source line', () => vscode.postMessage({ type: 'reveal', file: model.file, line: n.line })]);
+  openMenu(cx, cy, items);
+}
+
+/** "Open in Slicer" / "Open in CAM" entries for node `n`. */
+function toolItems(n) {
+  const tools = hostState.tools || {};
+  const ok = !n.error && (n.mesh || n.pending || n.children.length > 0);
+  const label = (id, title) => {
+    const t = tools[id];
+    const prog = t && t.path ? basename(t.path) : 'choose program…';
+    return `Open in ${title} (${prog})`;
+  };
+  const go = (id) => () => vscode.postMessage({ type: 'openInTool', tool: id, objId: n.id, name: n.name });
+  return [
+    [label('slicer', 'Slicer'), go('slicer'), !ok],
+    [label('cam', 'CAM'), go('cam'), !ok],
+  ];
+}
+
+/** items: [label, action, disabled?] or null for a separator. */
+function openMenu(cx, cy, items) {
   menu.textContent = '';
   for (const it of items) {
     const el = document.createElement('div');
     if (!it) {
       el.className = 'msep';
     } else {
-      el.className = 'item';
+      el.className = 'item' + (it[2] ? ' disabled' : '');
       el.textContent = it[0];
+      if (it[2]) el.title = 'This object has no geometry to export';
       el.addEventListener('click', () => {
+        if (it[2]) return;
         hideMenu();
         it[1]();
       });
     }
     menu.appendChild(el);
   }
-  const vr = viewport.getBoundingClientRect();
   menu.hidden = false;
-  const x = Math.min(cx - vr.left, vr.width - menu.offsetWidth - 4);
-  const y = Math.min(cy - vr.top, vr.height - menu.offsetHeight - 4);
+  const x = Math.min(cx, window.innerWidth - menu.offsetWidth - 4);
+  const y = Math.min(cy, window.innerHeight - menu.offsetHeight - 4);
   menu.style.left = `${Math.max(0, x)}px`;
   menu.style.top = `${Math.max(0, y)}px`;
 }
@@ -1129,6 +1171,7 @@ function onState(s) {
     $('btn-run').disabled = !!s.running;
     if (s.running) setStatus(`Running ${s.file || basename(model.file) || ''}…`, 'running');
   }
+  if ('tools' in s) renderSettings(s.tools);
   if (s.session === 'stopped' && !hostState.running) setStatus('Python session stopped – Run starts a new one', '');
 }
 
@@ -1191,6 +1234,59 @@ $('resizer').addEventListener('pointerdown', (e) => {
   r.addEventListener('pointerup', up);
 });
 
+// ------------------------------------------------------------- settings tab
+function showTab(name) {
+  const settings = name === 'settings';
+  $('app').classList.toggle('settings-open', settings);
+  $('settings').hidden = !settings;
+  for (const t of document.querySelectorAll('#tabs .tab')) {
+    const on = t.dataset.tab === name;
+    t.classList.toggle('active', on);
+    t.setAttribute('aria-selected', String(on));
+  }
+  hideMenu();
+  ui.tab = name;
+  persist();
+  if (!settings) {
+    resize();
+    requestRender();
+  }
+}
+for (const t of document.querySelectorAll('#tabs .tab')) t.addEventListener('click', () => showTab(t.dataset.tab));
+
+function renderSettings(tools) {
+  for (const card of document.querySelectorAll('.card[data-tool]')) {
+    const id = card.dataset.tool;
+    const t = tools[id] || {};
+    const input = card.querySelector('.tool-path');
+    if (document.activeElement !== input) input.value = t.path || '';
+    card.querySelector('.tool-format').value = t.format || '';
+    const st = card.querySelector('.tool-status');
+    if (!t.path) {
+      st.textContent = 'Not set – you will be asked to choose a program the first time you use it.';
+      st.className = 'tool-status';
+    } else if (t.exists) {
+      st.textContent = '✓ Found';
+      st.className = 'tool-status ok';
+    } else {
+      st.textContent = '✗ File not found';
+      st.className = 'tool-status bad';
+    }
+  }
+  const dir = $('export-dir');
+  if (document.activeElement !== dir) dir.value = tools.exportDirectory || '';
+  dir.placeholder = tools.defaultExportDirectory || '';
+}
+
+for (const card of document.querySelectorAll('.card[data-tool]')) {
+  const id = card.dataset.tool;
+  const set = (key, value) => vscode.postMessage({ type: 'setToolSetting', key: `${id}.${key}`, value });
+  card.querySelector('.tool-browse').addEventListener('click', () => vscode.postMessage({ type: 'browseTool', tool: id }));
+  card.querySelector('.tool-path').addEventListener('change', (e) => set('path', e.target.value));
+  card.querySelector('.tool-format').addEventListener('change', (e) => set('format', e.target.value));
+}
+$('export-dir').addEventListener('change', (e) => vscode.postMessage({ type: 'setToolSetting', key: 'exportDirectory', value: e.target.value }));
+
 // ----------------------------------------------------------- host messages
 window.addEventListener('message', (e) => {
   const msg = e.data;
@@ -1223,6 +1319,7 @@ window.addEventListener('message', (e) => {
   }
 });
 
+if (ui.tab === 'settings') showTab('settings');
 resize();
 fit(VIEWS.iso);
 renderTree();
