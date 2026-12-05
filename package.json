@@ -2,7 +2,7 @@
   "name": "cadquery-viewer",
   "displayName": "CadQuery Viewer",
   "description": "Run CadQuery programs in a live Python console and inspect the resulting workplanes and assemblies in an interactive 3D viewer.",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "publisher": "local",
   "license": "MIT",
   "engines": {
@@ -69,6 +69,13 @@
         "category": "CadQuery"
       },
       {
+        "command": "cadqueryViewer.viewStep",
+        "title": "View STEP File in CadQuery Viewer",
+        "shortTitle": "View STEP",
+        "category": "CadQuery",
+        "icon": "$(preview)"
+      },
+      {
         "command": "cadqueryViewer.selectSlicer",
         "title": "Select Slicer Executable",
         "category": "CadQuery"
@@ -95,6 +102,11 @@
           "command": "cadqueryViewer.disableRunOnSave",
           "when": "editorLangId == python && cadqueryViewer.runOnSave",
           "group": "navigation@-1"
+        },
+        {
+          "command": "cadqueryViewer.viewStep",
+          "when": "resourceExtname =~ /^\\.(step|stp)$/i",
+          "group": "navigation@-2"
         }
       ],
       "editor/context": [
@@ -109,6 +121,11 @@
           "command": "cadqueryViewer.run",
           "when": "resourceLangId == python",
           "group": "cadquery@1"
+        },
+        {
+          "command": "cadqueryViewer.viewStep",
+          "when": "resourceExtname =~ /^\\.(step|stp)$/i",
+          "group": "cadquery@1"
         }
       ],
       "commandPalette": [
@@ -121,7 +138,7 @@
         "command": "cadqueryViewer.run",
         "key": "ctrl+alt+enter",
         "mac": "cmd+alt+enter",
-        "when": "editorLangId == python || activeWebviewPanelId == cadqueryViewer"
+        "when": "editorLangId == python || resourceExtname =~ /^\\.(step|stp)$/i || activeWebviewPanelId == cadqueryViewer"
       }
     ],
     "configuration": {

@@ -131,6 +131,160 @@ def debug(obj, name=None, options=None, **kwargs):
     show_object(obj, name=name, options=opts)
 
 
+def load_step(path, name=None):
+    """Load a STEP file as a ``cq.Assembly`` that keeps its part tree, names,
+    colours and placements (falls back to a flat ``cq.Workplane``)."""
+    cq = _cq()
+    path = os.path.abspath(path)
+    stem = name or os.path.splitext(os.path.basename(path))[0]
+    try:
+        assy = _read_step_xcaf(path, stem)
+        if assy is not None:
+            return assy
+    except Exception:
+        traceback.print_exc()
+        sys.stderr.write("[CadQuery Viewer] reading STEP structure failed, loading plain geometry\n")
+    return cq.importers.importStep(path)
+
+
+def _read_step_xcaf(path, root_name):
+    cq = _cq()
+    from OCP.IFSelect import IFSelect_RetDone
+    from OCP.Quantity import Quantity_ColorRGBA
+    from OCP.STEPCAFControl import STEPCAFControl_Reader
+    from OCP.TCollection import TCollection_ExtendedString
+    from OCP.TDataStd import TDataStd_Name
+    from OCP.TDF import TDF_Label, TDF_LabelSequence
+    from OCP.TDocStd import TDocStd_Document
+    from OCP.XCAFDoc import XCAFDoc_ColorType, XCAFDoc_DocumentTool
+
+    doc = TDocStd_Document(TCollection_ExtendedString("XmlOcaf"))
+    reader = STEPCAFControl_Reader()
+    reader.SetColorMode(True)
+    reader.SetNameMode(True)
+    if reader.ReadFile(path) != IFSelect_RetDone:
+        raise ValueError("STEP file could not be read: %s" % path)
+    if not reader.Transfer(doc):
+        raise ValueError("STEP file could not be transferred: %s" % path)
+    shapes = XCAFDoc_DocumentTool.ShapeTool_s(doc.Main())
+    colors = XCAFDoc_DocumentTool.ColorTool_s(doc.Main())
+    used = set()
+
+    def seq_list(fill):
+        seq = TDF_LabelSequence()
+        fill(seq)
+        return [seq.Value(i + 1) for i in range(seq.Length())]
+
+    def label_name(label):
+        attr = TDataStd_Name()
+        if label.FindAttribute(TDataStd_Name.GetID_s(), attr):
+            n = attr.Get().ToExtString().strip()
+            if n:
+                return n
+        return None
+
+    def unique(n):
+        base = (n or "part").replace('"', "'").replace("\\", "/")
+        n, k = base, 2
+        while n in used:
+            n, k = "%s (%d)" % (base, k), k + 1
+        used.add(n)
+        return n
+
+    def label_color(label):
+        c = Quantity_ColorRGBA()
+        for t in (XCAFDoc_ColorType.XCAFDoc_ColorSurf, XCAFDoc_ColorType.XCAFDoc_ColorGen):
+            if colors.GetColor_s(label, t, c):
+                col = cq.Color()
+                col.wrapped = c
+                return col
+        return None
+
+    def body_color(label):
+        col = label_color(label)
+        if col is None:  # many exporters colour the solid sub-shape instead
+            for sub in seq_list(lambda q: shapes.GetSubShapes_s(label, q)):
+                col = label_color(sub)
+                if col is not None:
+                    break
+        return col
+
+    # 1. read the label tree into plain dicts
+    def build(label, name, loc, color):
+        node = {"name": name, "loc": loc, "color": color, "shape": None, "children": []}
+        if shapes.IsAssembly_s(label):
+            node["color"] = color or label_color(label)
+            for comp in seq_list(lambda q: shapes.GetComponents_s(label, q, False)):
+                ref = TDF_Label()
+                if not shapes.GetReferredShape_s(comp, ref):
+                    ref = comp
+                inst = label_name(comp)
+                child = build(
+                    ref,
+                    inst if not _generic_step_name(inst) else label_name(ref),
+                    cq.Location(shapes.GetLocation_s(comp)),
+                    label_color(comp),
+                )
+                if child is not None:
+                    node["children"].append(child)
+            return node
+        topo = shapes.GetShape_s(label)
+        if topo is None or topo.IsNull():
+            return None
+        node["shape"] = cq.Shape.cast(topo)
+        node["color"] = color or body_color(label)
+        return node
+
+    # 2. drop wrapper levels (an assembly holding exactly one unplaced child)
+    def simplify(node):
+        node["children"] = [simplify(c) for c in node["children"]]
+        while len(node["children"]) == 1 and node["shape"] is None and _is_identity(node["children"][0]["loc"]):
+            only = node["children"][0]
+            node["shape"] = only["shape"]
+            node["color"] = node["color"] or only["color"]
+            node["children"] = only["children"]
+            if _generic_step_name(node["name"]):
+                node["name"] = only["name"]
+        return node
+
+    # 3. turn the tree into a cq.Assembly with unique names
+    def to_assy(node):
+        a = cq.Assembly(node["shape"], name=unique(node["name"]), loc=node["loc"], color=node["color"])
+        for c in node["children"]:
+            a.add(to_assy(c))
+        return a
+
+    roots = [l for l in seq_list(shapes.GetFreeShapes) if not l.IsNull()]
+    tree = [t for t in (build(r, label_name(r), cq.Location(), None) for r in roots) if t is not None]
+    if not tree:
+        return None
+    if len(tree) == 1:
+        top = tree[0]
+    else:
+        top = {"name": root_name, "loc": cq.Location(), "color": None, "shape": None, "children": tree}
+    top = simplify(top)
+    if _generic_step_name(top["name"]):
+        top["name"] = root_name
+    return to_assy(top)
+
+
+def _generic_step_name(n):
+    """Names exporters write when the user gave none (instance ids, translator banners)."""
+    if not n or not n.strip():
+        return True
+    n = n.strip()
+    return bool(
+        n.isdigit()
+        or n.upper().startswith(("NAUO", "OPEN CASCADE STEP TRANSLATOR"))
+        or n.upper() in ("SOLID", "PART", "COMPOUND", "SHELL", "UNKNOWN", "NONE")
+    )
+
+
+def _is_identity(loc):
+    (x, y, z), (rx, ry, rz) = loc.toTuple()
+    return max(abs(x), abs(y), abs(z), abs(rx), abs(ry), abs(rz)) < 1e-9
+
+
 def refresh():
     """Re-scan the console namespace and push every CadQuery object to the viewer."""
     _publish(None, 0.0, from_console=True)
@@ -158,7 +312,7 @@ def start():
             "executable": sys.executable,
         }
     )
-    for fn in (show_object, debug, refresh):
+    for fn in (show_object, debug, refresh, load_step):
         setattr(builtins, fn.__name__, fn)
     # Do the heavy imports now, on the main thread, before the interactive
     # prompt starts: importing the same modules concurrently from the REPL
@@ -177,6 +331,7 @@ def start():
         "  show_object(obj, name=None, options=None)  add an object to the viewer\n"
         "  debug(obj)                                 show a translucent red debug object\n"
         "  refresh()                                  push all CadQuery objects in this namespace\n"
+        "  load_step(path)                            load a STEP file as a cq.Assembly\n"
     )
 
 
@@ -286,6 +441,7 @@ def _run(msg):
                 "__doc__": None,
                 "show_object": show_object,
                 "debug": debug,
+                "load_step": load_step,
                 "log": log,
                 "refresh": refresh,
             }
@@ -626,8 +782,15 @@ def _node_for_shape(node_id, name, obj, shape, local, expr, color, alpha, lazy=F
     }
 
 
-def _assembly_node(assy, node_id, parent_loc, parent_color, root_expr, lazy=False):
+def _assembly_node(assy, node_id, parent_loc, parent_color, root_expr, lazy=False, keys=None):
     cq = _cq()
+    if keys is None:
+        # Key of every sub-assembly in root.objects: plain names in older CadQuery,
+        # "parent/child" paths in newer versions.
+        try:
+            keys = {id(v): k for k, v in assy.objects.items()}
+        except Exception:
+            keys = {}
     loc = assy.loc if parent_loc is None else parent_loc * assy.loc
     color, alpha = _color(assy.color) if assy.color is not None else (None, None)
     if color is None and parent_color is not None:
@@ -639,14 +802,15 @@ def _assembly_node(assy, node_id, parent_loc, parent_color, root_expr, lazy=Fals
         if ss:
             local = ss[0] if len(ss) == 1 else cq.Compound.makeCompound(ss)
     moved = local.moved(loc) if local is not None else None
-    expr = '%s.objects["%s"].obj' % (root_expr, assy.name) if root_expr else None
+    key = keys.get(id(assy), assy.name)
+    expr = "%s.objects[%r].obj" % (root_expr, key) if root_expr else None
     if isinstance(assy.obj, cq.Shape) and expr:
         expr = "cq.Workplane().add(%s)" % expr
     node = _node_for_shape(node_id, assy.name, assy if local is None else assy.obj, moved, local, expr, color, alpha, lazy)
     node["kind"] = "Assembly" if assy.children else ("Part" if local is not None else "Empty")
     for i, ch in enumerate(assy.children):
         node["children"].append(
-            _assembly_node(ch, "%s/%d" % (node_id, i), loc, (color, alpha) if color else None, root_expr, lazy)
+            _assembly_node(ch, "%s/%d" % (node_id, i), loc, (color, alpha) if color else None, root_expr, lazy, keys)
         )
     return node
 

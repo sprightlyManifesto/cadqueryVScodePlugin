@@ -643,7 +643,7 @@ function renderNode(node, depth) {
     kind.className = 'badge';
     kind.textContent = node.obj.kind;
     row.append(kind);
-    if (node.line) {
+    if (node.line && !/\.(step|stp)$/i.test(model.file || '')) {
       const ln = document.createElement('span');
       ln.className = 'line-link';
       ln.textContent = `L${node.line}`;

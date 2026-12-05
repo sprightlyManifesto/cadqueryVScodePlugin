@@ -41,6 +41,13 @@ objects in a live Python console.
   expression, such as `result.faces(">Z")`. Every suggested selector is checked to select only that
   item. When no string selector can do it, you get a `NearestToPointSelector` instead.
   Click to pin the box and get *Copy* buttons. Press `Esc` to release it.
+- **STEP files.** Right-click a `.step`/`.stp` file in the Explorer and choose **View STEP File
+  in CadQuery Viewer**, use the button in the editor title bar, or press `Ctrl+Alt+Enter` while
+  it is open. The file keeps its assembly tree, part names, colours and placements, and you get
+  the same object list, hover inspection and *Open in Slicer / CAM* as for CadQuery models. The
+  loaded model is a `cq.Assembly` in the console (named after the file, e.g. `bracket`), and
+  `load_step(path)` loads any STEP file from the prompt. With *Run on save* on, the view reloads
+  when the STEP file changes on disk, for example after re-exporting it from your CAD program.
 - **Open in Slicer / CAM.** Right-click an object or assembly part in the object list (or in the
   3D view) and choose *Open in Slicer* or *Open in CAM*. The part is exported (STL, 3MF or STEP)
   and opened in the program you chose. If no program is set yet, you are asked to pick its

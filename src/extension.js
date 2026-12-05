@@ -14,8 +14,8 @@ function activate(context) {
   const diagnostics = vscode.languages.createDiagnosticCollection('cadquery');
   context.subscriptions.push(out, diagnostics);
 
-  /** Last Python document the user ran or worked on: the run target. */
-  let target = vscode.window.activeTextEditor && isPython(vscode.window.activeTextEditor.document)
+  /** Last Python document or STEP file the user ran or worked on: the run target. */
+  let target = vscode.window.activeTextEditor && isRunnable(vscode.window.activeTextEditor.document)
     ? vscode.window.activeTextEditor.document.uri
     : undefined;
   let lastRun; // uri of the last program that was run
@@ -91,7 +91,7 @@ function activate(context) {
     sbSave.text = on ? '$(sync) on save' : '$(sync-ignored) on save';
     sbSave.tooltip = on ? 'CadQuery: run on save is ON (click to turn off)' : 'CadQuery: run on save is OFF (click to turn on)';
     const ed = vscode.window.activeTextEditor;
-    const show = viewer.visible || (ed && isPython(ed.document));
+    const show = viewer.visible || (ed && isRunnable(ed.document));
     for (const i of [sbRun, sbSave, sbInterp]) show ? i.show() : i.hide();
     viewer.setState({ runOnSave: on, running: session.running });
   }
@@ -115,14 +115,27 @@ function activate(context) {
 
   // ------------------------------------------------------------------ running
   async function runDocument(doc) {
-    target = doc.uri;
-    lastRun = doc.uri;
-    viewer.show(true);
     const file = doc.uri.scheme === 'file' ? doc.uri.fsPath : path.join(workspaceRoot() || process.cwd(), path.basename(doc.fileName || 'untitled.py'));
-    diagnostics.delete(doc.uri);
+    return runCode(doc.uri, file, doc.getText());
+  }
+
+  /** Show a STEP file: run a small generated program that loads it with load_step(). */
+  async function runStep(uri) {
+    if (uri.scheme !== 'file') {
+      vscode.window.showErrorMessage('Only STEP files on disk can be shown in the CadQuery Viewer.');
+      return;
+    }
+    return runCode(uri, uri.fsPath, stepProgram(uri.fsPath));
+  }
+
+  async function runCode(uri, file, code) {
+    target = uri;
+    lastRun = uri;
+    viewer.show(true);
+    diagnostics.delete(uri);
     viewer.setState({ running: true, file: path.basename(file) });
     try {
-      await session.run(file, doc.getText());
+      await session.run(file, code);
     } catch (e) {
       viewer.setState({ running: false });
       updateStatusBar();
@@ -132,12 +145,14 @@ function activate(context) {
     }
   }
 
+  /** -> a Uri for a STEP file, a TextDocument for a program, or undefined. */
   async function resolveTarget(uri) {
-    if (uri instanceof vscode.Uri) return vscode.workspace.openTextDocument(uri);
+    if (uri instanceof vscode.Uri) return isStepUri(uri) ? uri : vscode.workspace.openTextDocument(uri);
     const ed = vscode.window.activeTextEditor;
+    if (ed && isStepUri(ed.document.uri)) return ed.document.uri;
     if (ed && isPython(ed.document)) return ed.document;
     const t = target || lastRun;
-    if (t) return vscode.workspace.openTextDocument(t);
+    if (t) return isStepUri(t) ? t : vscode.workspace.openTextDocument(t);
     return undefined;
   }
 
@@ -161,7 +176,7 @@ function activate(context) {
     viewer.setScene(scene);
     updateStatusBar();
     const err = scene.error;
-    if (err && err.file && err.line) {
+    if (err && err.file && err.line && !isStepUri(vscode.Uri.file(err.file))) {
       const uri = vscode.Uri.file(err.file);
       const line = Math.max(0, err.line - 1);
       const d = new vscode.Diagnostic(new vscode.Range(line, 0, line, Number.MAX_SAFE_INTEGER), `${err.type}: ${err.message}`, vscode.DiagnosticSeverity.Error);
@@ -176,10 +191,28 @@ function activate(context) {
   reg('cadqueryViewer.run', async (uri) => {
     const doc = await resolveTarget(uri);
     if (!doc) {
-      vscode.window.showInformationMessage('Open a CadQuery (Python) file to run it.');
+      vscode.window.showInformationMessage('Open a CadQuery (Python) or STEP file to run it.');
       return;
     }
-    await runDocument(doc);
+    await (doc instanceof vscode.Uri ? runStep(doc) : runDocument(doc));
+  });
+  reg('cadqueryViewer.viewStep', async (uri) => {
+    if (!(uri instanceof vscode.Uri)) {
+      const ed = vscode.window.activeTextEditor;
+      if (ed && isStepUri(ed.document.uri)) {
+        uri = ed.document.uri;
+      } else {
+        const picked = await vscode.window.showOpenDialog({
+          title: 'View STEP file in the CadQuery Viewer',
+          openLabel: 'View',
+          canSelectMany: false,
+          filters: { 'STEP files': ['step', 'stp', 'STEP', 'STP'] },
+        });
+        if (!picked || !picked.length) return;
+        uri = picked[0];
+      }
+    }
+    await runStep(uri);
   });
   reg('cadqueryViewer.stop', () => session.stopRun());
   reg('cadqueryViewer.enableRunOnSave', () => setRunOnSave(true));
@@ -218,11 +251,16 @@ function activate(context) {
   // ------------------------------------------------------------------- events
   context.subscriptions.push(
     vscode.window.onDidChangeActiveTextEditor((ed) => {
-      if (ed && isPython(ed.document)) target = ed.document.uri;
+      if (ed && isRunnable(ed.document)) target = ed.document.uri;
       updateStatusBar();
     }),
     vscode.workspace.onDidSaveTextDocument((doc) => {
       if (!cfg().get('runOnSave') || !isPython(doc)) return;
+      if (lastRun && isStepUri(lastRun)) {
+        // Viewing a STEP file: only Python files that look like CadQuery programs take over.
+        if (looksLikeCadQuery(doc)) runDocument(doc);
+        return;
+      }
       if (lastRun && doc.uri.toString() !== lastRun.toString()) {
         // A helper module next to the program changed: re-run the program.
         if (path.dirname(doc.uri.fsPath) === path.dirname(lastRun.fsPath)) {
@@ -253,6 +291,15 @@ function activate(context) {
   reg('cadqueryViewer.selectCam', () => tools.browseTool('cam'));
 
   viewer.setState({ tools: tools.toolSettings(), platform: process.platform });
+  const stepWatcher = vscode.workspace.createFileSystemWatcher('**/*.{step,stp,STEP,STP,Step,Stp}');
+  let stepTimer;
+  const onStepChanged = (uri) => {
+    if (!cfg().get('runOnSave') || !lastRun || uri.toString() !== lastRun.toString()) return;
+    clearTimeout(stepTimer); // exporters often write the file in several steps
+    stepTimer = setTimeout(() => runStep(uri), 700);
+  };
+  context.subscriptions.push(stepWatcher, stepWatcher.onDidChange(onStepChanged), stepWatcher.onDidCreate(onStepChanged));
+
   updateStatusBar();
   updateInterpreterLabel();
 }
@@ -260,6 +307,32 @@ function activate(context) {
 function isPython(doc) {
   return doc && doc.languageId === 'python';
 }
+
+function isStepUri(uri) {
+  return !!uri && /\.(step|stp)$/i.test(uri.path);
+}
+
+/** A document the Run command can show: a Python program or a STEP file. */
+function isRunnable(doc) {
+  return !!doc && (isPython(doc) || isStepUri(doc.uri));
+}
+
+/** The program run to show a STEP file; its variable stays available in the console. */
+function stepProgram(file) {
+  let v = path.basename(file).replace(/\.[^.]*$/, '').replace(/\W+/g, '_').replace(/^_+|_+$/g, '');
+  if (!/^[A-Za-z]\w*$/.test(v) || PY_KEYWORDS.has(v) || /^(cq|load_step|show_object|debug|log|refresh)$/.test(v)) v = 'model';
+  return [
+    `# STEP file shown by CadQuery Viewer: ${path.basename(file)}`,
+    'import cadquery as cq',
+    `${v} = load_step(${JSON.stringify(file)})`,
+    `show_object(${v}, name=${JSON.stringify(path.basename(file))})`,
+    '',
+  ].join('\n');
+}
+
+const PY_KEYWORDS = new Set(
+  'False None True and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield'.split(' ')
+);
 
 function looksLikeCadQuery(doc) {
   return /\bcadquery\b|\bshow_object\s*\(/.test(doc.getText());
@@ -277,7 +350,7 @@ function workspaceRoot() {
 }
 
 async function revealLine(file, line) {
-  if (!file) return;
+  if (!file || isStepUri(vscode.Uri.file(file))) return; // generated loader: nothing to show
   try {
     const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
     const ed = await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.One, preserveFocus: false });

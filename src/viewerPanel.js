@@ -158,7 +158,7 @@ class ViewerPanel {
         <button id="btn-reset" class="link" title="Back to the visibility given by show_object()">Reset</button>
       </div>
       <ul id="tree" class="tree" role="tree"></ul>
-      <div id="empty" class="empty">Run a CadQuery program to see its objects here.</div>
+      <div id="empty" class="empty">Run a CadQuery program, or open a STEP file, to see its objects here.</div>
     </aside>
     <div id="resizer" title="Drag to resize"></div>
     <section id="viewport">
